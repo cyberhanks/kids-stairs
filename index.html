@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>小朋友下樓梯</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #1b2a41; color: #fff; overflow: hidden;
+    font-family: -apple-system, "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+    user-select: none; -webkit-user-select: none; touch-action: none; }
+  #app { height: 100%; max-width: 480px; margin: 0 auto; display: flex; flex-direction: column; padding: 8px; gap: 8px; }
+  #hud { display: flex; justify-content: space-between; align-items: center; font-size: 20px; font-weight: bold; padding: 0 4px; }
+  #hud .t { color: #ffd166; } #hud .s { color: #8ecae6; }
+  #stage { position: relative; flex: 1; min-height: 0; border-radius: 14px; overflow: hidden; background: #cfe8ff; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 20px; background: rgba(15, 30, 50, .85); }
+  .overlay.hidden { display: none; }
+  .overlay h1 { margin: 0 0 6px; font-size: 34px; }
+  .overlay .emoji { font-size: 64px; margin-bottom: 6px; }
+  .overlay p { margin: 6px 0 16px; font-size: 18px; line-height: 1.6; }
+  .overlay .big { font-size: 56px; font-weight: bold; color: #ffd166; margin: 4px 0; }
+  .overlay button { font-size: 24px; font-weight: bold; padding: 14px 42px; border: none; border-radius: 40px;
+    background: #ffb703; color: #1b2a41; box-shadow: 0 4px 0 #c78400; cursor: pointer; }
+  .overlay button:active { transform: translateY(3px); box-shadow: 0 1px 0 #c78400; }
+  #controls { display: flex; gap: 10px; height: 88px; flex: none; }
+  .ctl { flex: 1; border: none; border-radius: 16px; background: #34557a; color: #fff; font-size: 38px;
+    box-shadow: 0 4px 0 #1f3550; touch-action: none; }
+  .ctl.on { background: #4f7cac; transform: translateY(3px); box-shadow: 0 1px 0 #1f3550; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="hud"><span class="t" id="time">⏱ 30</span><span id="lives">❤️❤️❤️</span><span class="s" id="score">0 分</span></div>
+  <div id="stage">
+    <canvas id="c"></canvas>
+    <div class="overlay" id="ov">
+      <div class="emoji">🧒</div>
+      <h1 id="ovTitle"></h1>
+      <div class="big" id="ovScore"></div>
+      <p id="ovText"></p>
+      <button id="ovBtn"></button>
+    </div>
+  </div>
+  <div id="controls">
+    <button class="ctl" id="bl" aria-label="往左">◀</button>
+    <button class="ctl" id="br" aria-label="往右">▶</button>
+  </div>
+</div>
+<script>
+/* ===== 設定清單：要改文字、時間、難度，改這裡就好 ===== */
+const CONFIG = {
+  title: "小朋友下樓梯",
+  howTo: "按 ◀ ▶ 左右移動，<br>一階一階往下走！<br>⭐ 樓梯 +5 分，🌵 尖刺樓梯會受傷",
+  seconds: 30,        // 一局幾秒
+  lives: 3,           // 幾條命
+  riseSpeed: 70,      // 樓梯往上捲的速度（越大越難）
+  speedUp: 2.2,       // 每秒加快多少
+  moveSpeed: 230,     // 小朋友左右移動速度
+  gravity: 1100,
+  maxFall: 420,       // 最快掉落速度（越小越好控制）
+  starChance: 0.15,   // 星星樓梯機率
+  spikeChance: 0.12,  // 尖刺樓梯機率
+  stepScore: 1, starScore: 5,
+  texts: { start: "開始", again: "再玩一次", timeUp: "時間到！", gameOver: "沒有命了！", unit: " 分",
+           great: "太厲害了！", good: "做得很好！", ok: "再試一次會更好！" }
+};
+/* ===================================================== */
+
+const W = 360, H = 600, PW = 26, PH = 34, STEP = 78, SPIKE_H = 22, LEDGE_W = 104, LEDGE_H = 14;
+const cv = document.getElementById("c"), ctx = cv.getContext("2d");
+const $ = id => document.getElementById(id);
+let scale = 1, g, last = 0;
+const input = { l: false, r: false };
+
+function resize() {
+  const r = $("stage").getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  cv.width = r.width * dpr; cv.height = r.height * dpr;
+  scale = Math.min(r.width / W, r.height / H);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.scale(dpr, dpr);
+  g && (g.ox = (r.width - W * scale) / 2, g.oy = (r.height - H * scale) / 2);
+}
+
+function newLedge(y, safe) {
+  const x = 10 + Math.random() * (W - LEDGE_W - 20);
+  let type = "normal";
+  if (!safe) { const k = Math.random(); if (k < CONFIG.spikeChance) type = "spike"; else if (k < CONFIG.spikeChance + CONFIG.starChance) type = "star"; }
+  return { x, y, w: LEDGE_W, type, id: g.nextId++, used: false };
+}
+
+function reset() {
+  g = { state: "menu", t: CONFIG.seconds, lives: CONFIG.lives, score: 0, speed: CONFIG.riseSpeed, nextId: 0,
+        ledges: [], px: W / 2 - PW / 2, py: 0, vy: 0, onId: -1, lastId: -1, hurtT: 0, pops: [], flash: 0, ox: 0, oy: 0 };
+  for (let y = 180; y < H + STEP; y += STEP) g.ledges.push(newLedge(y, y < 320));
+  const first = g.ledges[0];
+  first.x = W / 2 - LEDGE_W / 2; first.used = true; g.lastId = first.id;
+  g.px = first.x + LEDGE_W / 2 - PW / 2; g.py = first.y - PH;
+  resize(); hud();
+}
+
+function start() { reset(); g.state = "play"; $("ov").classList.add("hidden"); }
+
+function hurt(reason) {
+  if (g.hurtT > 0) return;
+  g.lives--; g.hurtT = 1.5; g.flash = 0.4;
+  pop(g.px + PW / 2, g.py, "💥", "#e63946");
+  if (g.lives <= 0) return end(CONFIG.texts.gameOver);
+  // 重生在畫面中間偏下的一階
+  const cand = g.ledges.filter(l => l.y > H * 0.35 && l.y < H * 0.75 && l.type !== "spike");
+  const l = cand[0] || g.ledges.find(l => l.y > 120) || g.ledges[0];
+  if (l.type === "spike") l.type = "normal";
+  g.px = l.x + l.w / 2 - PW / 2; g.py = l.y - PH; g.vy = 0; g.onId = l.id; l.used = true; g.lastId = l.id;
+}
+
+function pop(x, y, text, color) { g.pops.push({ x, y, text, color, t: 0.9 }); }
+
+function land(l) {
+  g.onId = l.id;
+  if (l.used) return;
+  l.used = true;
+  if (l.type === "spike") { hurt(); return; }
+  // 每踩到一階新的樓梯就加分（只會往下掉，所以新樓梯一定是下一階）
+  const pts = CONFIG.stepScore + (l.type === "star" ? CONFIG.starScore : 0);
+  g.score += pts; pop(g.px + PW / 2, g.py - 6, "+" + pts, l.type === "star" ? "#f4a100" : "#2a9d8f");
+  g.lastId = l.id;
+}
+
+function update(dt) {
+  g.pops.forEach(p => { p.t -= dt; p.y -= 40 * dt; }); g.pops = g.pops.filter(p => p.t > 0);
+  g.flash = Math.max(0, g.flash - dt);
+  if (g.state !== "play") return;
+  g.t -= dt; g.speed += CONFIG.speedUp * dt; g.hurtT = Math.max(0, g.hurtT - dt);
+  if (g.t <= 0) { g.t = 0; hud(); return end(CONFIG.texts.timeUp); }
+
+  const rise = g.speed * dt;
+  g.ledges.forEach(l => l.y -= rise);
+  g.ledges = g.ledges.filter(l => l.y > -LEDGE_H);
+  let lowest = Math.max(...g.ledges.map(l => l.y));
+  while (lowest < H + STEP) { lowest += STEP; g.ledges.push(newLedge(lowest, false)); }
+
+  // 左右移動
+  const dir = (input.r ? 1 : 0) - (input.l ? 1 : 0);
+  g.px = Math.max(0, Math.min(W - PW, g.px + dir * CONFIG.moveSpeed * dt));
+
+  // 站在樓梯上就跟著往上；不然就往下掉
+  const on = g.ledges.find(l => l.id === g.onId);
+  if (on && g.px + PW > on.x + 2 && g.px < on.x + on.w - 2) {
+    g.py = on.y - PH; g.vy = 0;
+  } else {
+    g.onId = -1;
+    const prevBottom = g.py + PH;
+    g.vy = Math.min(g.vy + CONFIG.gravity * dt, CONFIG.maxFall);
+    g.py += g.vy * dt;
+    const bottom = g.py + PH;
+    for (const l of g.ledges) {
+      if (g.px + PW > l.x + 2 && g.px < l.x + l.w - 2 && prevBottom <= l.y + rise + 1 && bottom >= l.y) {
+        g.py = l.y - PH; g.vy = 0; land(l); break;
+      }
+    }
+  }
+  if (g.state !== "play") return;
+  if (g.py < SPIKE_H) { hurt(); }
+  else if (g.py > H) { hurt(); }
+  hud();
+}
+
+function end(title) {
+  g.state = "over";
+  const s = g.score;
+  $("ovTitle").textContent = title;
+  $("ovScore").textContent = s + CONFIG.texts.unit;
+  $("ovText").textContent = s >= 40 ? CONFIG.texts.great : s >= 20 ? CONFIG.texts.good : CONFIG.texts.ok;
+  $("ovBtn").textContent = CONFIG.texts.again;
+  $("ov").classList.remove("hidden");
+}
+
+function hud() {
+  $("time").textContent = "⏱ " + Math.ceil(g.t);
+  $("lives").textContent = "❤️".repeat(Math.max(0, g.lives)) + "🤍".repeat(CONFIG.lives - Math.max(0, g.lives));
+  $("score").textContent = g.score + CONFIG.texts.unit;
+}
+
+function draw() {
+  const r = $("stage").getBoundingClientRect();
+  ctx.clearRect(0, 0, r.width, r.height);
+  ctx.save(); ctx.translate(g.ox, g.oy); ctx.scale(scale, scale);
+  // 背景
+  const bg = ctx.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, "#cfe8ff"); bg.addColorStop(1, "#fef6e4");
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  // 樓梯
+  for (const l of g.ledges) {
+    ctx.fillStyle = l.type === "spike" ? "#8d99ae" : l.type === "star" ? "#ffd166" : "#6a994e";
+    roundRect(l.x, l.y, l.w, LEDGE_H, 6); ctx.fill();
+    ctx.fillStyle = "rgba(0,0,0,.15)"; ctx.fillRect(l.x + 4, l.y + LEDGE_H - 4, l.w - 8, 4);
+    ctx.font = "18px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+    if (l.type === "spike") ctx.fillText("🌵🌵🌵", l.x + l.w / 2, l.y + 3);
+    if (l.type === "star" && !l.used) ctx.fillText("⭐", l.x + l.w / 2, l.y + 1);
+  }
+  // 頂部尖刺
+  ctx.fillStyle = "#e63946";
+  for (let x = 0; x < W; x += 18) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + 9, SPIKE_H); ctx.lineTo(x + 18, 0); ctx.fill(); }
+  // 小朋友（受傷時閃爍）
+  if (!(g.hurtT > 0 && Math.floor(g.hurtT * 10) % 2)) {
+    ctx.font = "32px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+    ctx.fillText("🧒", g.px + PW / 2, g.py + PH + 2);
+  }
+  // 飄字
+  ctx.font = "bold 22px sans-serif";
+  for (const p of g.pops) { ctx.globalAlpha = Math.min(1, p.t * 1.5); ctx.fillStyle = p.color; ctx.fillText(p.text, p.x, p.y); }
+  ctx.globalAlpha = 1;
+  if (g.flash > 0) { ctx.fillStyle = `rgba(230,57,70,${g.flash})`; ctx.fillRect(0, 0, W, H); }
+  ctx.restore();
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+
+function loop(now) {
+  const dt = Math.min(0.033, (now - last) / 1000 || 0); last = now;
+  update(dt); draw(); requestAnimationFrame(loop);
+}
+
+/* 操作：螢幕按鈕、直接按畫面左右半邊、鍵盤 */
+function hold(el, key) {
+  const on = e => { e.preventDefault(); input[key] = true; el.classList.add("on"); };
+  const off = () => { input[key] = false; el.classList.remove("on"); };
+  el.addEventListener("pointerdown", on);
+  ["pointerup", "pointerleave", "pointercancel"].forEach(ev => el.addEventListener(ev, off));
+  el.addEventListener("contextmenu", e => e.preventDefault());
+}
+hold($("bl"), "l"); hold($("br"), "r");
+cv.addEventListener("pointerdown", e => {
+  const r = cv.getBoundingClientRect(), k = e.clientX - r.left < r.width / 2 ? "l" : "r";
+  input[k] = true; cv.setPointerCapture(e.pointerId); cv._k = k;
+});
+["pointerup", "pointercancel"].forEach(ev => cv.addEventListener(ev, () => { if (cv._k) input[cv._k] = false; }));
+addEventListener("keydown", e => {
+  if (e.key === "ArrowLeft" || e.key === "a") input.l = true;
+  if (e.key === "ArrowRight" || e.key === "d") input.r = true;
+  if ((e.key === "Enter" || e.key === " ") && g.state !== "play") start();
+});
+addEventListener("keyup", e => {
+  if (e.key === "ArrowLeft" || e.key === "a") input.l = false;
+  if (e.key === "ArrowRight" || e.key === "d") input.r = false;
+});
+addEventListener("blur", () => { input.l = input.r = false; });
+addEventListener("resize", resize);
+$("ovBtn").addEventListener("click", start);
+
+reset();
+$("ovTitle").textContent = CONFIG.title;
+$("ovScore").textContent = "";
+$("ovText").innerHTML = CONFIG.howTo;
+$("ovBtn").textContent = CONFIG.texts.start;
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
