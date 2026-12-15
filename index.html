@@ -55,10 +55,10 @@
 /* ===== 設定清單：要改文字、時間、難度，改這裡就好 ===== */
 const CONFIG = {
   title: "小朋友下樓梯",
-  howTo: "按 ◀ ▶ 左右移動，一階一階往下走！<br>⭐ 樓梯 +5 分，🌵 尖刺樓梯會受傷<br><b>30 秒挑戰</b>：30 秒比分數<br><b>進階版</b>：不限時間，每 10 秒加速 10%",
+  howTo: "按 ◀ ▶ 左右移動，一階一階往下走！<br>⭐ 樓梯 +5 分，🌵 尖刺樓梯會受傷<br><b>30 秒挑戰</b>：30 秒比分數<br><b>進階版</b>：不限時間，每得 10 分加速 10%",
   seconds: 30,        // 30 秒挑戰的時間
   timedSpeedUp: 2.2,  // 30 秒挑戰：每秒加快多少
-  levelEvery: 10,     // 每幾秒加速一次
+  levelEvery: 10,     // 進階版：每得幾分加速一次
   levelBoost: 1.1,    // 每次加速倍率（1.1 = 快 10%）
   lives: 3,           // 幾條命
   riseSpeed: 70,      // 樓梯一開始往上捲的速度（越大越難）
@@ -143,7 +143,7 @@ function update(dt) {
     g.speed += CONFIG.timedSpeedUp * dt;
     if (g.t >= CONFIG.seconds) { g.t = CONFIG.seconds; hud(); return end(CONFIG.texts.timeUp); }
   }
-  const lv = g.mode === "endless" ? Math.floor(g.t / CONFIG.levelEvery) : 0;
+  const lv = g.mode === "endless" ? Math.floor(g.score / CONFIG.levelEvery) : 0;
   if (lv > g.level) {  // 每 30 秒加速 20%
     g.level = lv; g.speed = CONFIG.riseSpeed * Math.pow(CONFIG.levelBoost, lv);
     pop(W / 2, H / 2, "⚡ " + CONFIG.texts.faster + " ×" + Math.pow(CONFIG.levelBoost, lv).toFixed(1), "#e85d04"); g.pops[g.pops.length - 1].t = 2;
