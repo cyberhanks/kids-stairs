@@ -68,7 +68,7 @@ const CONFIG = {
 };
 /* ===================================================== */
 
-const W = 360, H = 600, PW = 26, PH = 34, STEP = 78, SPIKE_H = 22, LEDGE_W = 104, LEDGE_H = 14;
+let H = 600; const W = 360, PW = 26, PH = 34, STEP = 78, SPIKE_H = 22, LEDGE_W = 104, LEDGE_H = 14;
 const cv = document.getElementById("c"), ctx = cv.getContext("2d");
 const $ = id => document.getElementById(id);
 let scale = 1, g, last = 0;
@@ -77,6 +77,7 @@ const input = { l: false, r: false };
 function resize() {
   const r = $("stage").getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
   cv.width = r.width * dpr; cv.height = r.height * dpr;
+  if (!g || g.state !== "play") H = Math.max(520, Math.min(800, Math.round(W * r.height / r.width)));
   scale = Math.min(r.width / W, r.height / H);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.scale(dpr, dpr);
@@ -86,18 +87,19 @@ function resize() {
 function newLedge(y, safe) {
   const x = 10 + Math.random() * (W - LEDGE_W - 20);
   let type = "normal";
-  if (!safe) { const k = Math.random(); if (k < CONFIG.spikeChance) type = "spike"; else if (k < CONFIG.spikeChance + CONFIG.starChance) type = "star"; }
+  if (!safe && g.t < CONFIG.seconds - 3) { const k = Math.random(); if (k < CONFIG.spikeChance) type = "spike"; else if (k < CONFIG.spikeChance + CONFIG.starChance) type = "star"; }
   return { x, y, w: LEDGE_W, type, id: g.nextId++, used: false };
 }
 
 function reset() {
   g = { state: "menu", t: CONFIG.seconds, lives: CONFIG.lives, score: 0, speed: CONFIG.riseSpeed, nextId: 0,
         ledges: [], px: W / 2 - PW / 2, py: 0, vy: 0, onId: -1, lastId: -1, hurtT: 0, pops: [], flash: 0, ox: 0, oy: 0 };
-  for (let y = 180; y < H + STEP; y += STEP) g.ledges.push(newLedge(y, y < 320));
+  resize();
+  for (let y = 180; y < H + STEP; y += STEP) g.ledges.push(newLedge(y, true));  // 一開始整個畫面都是安全樓梯
   const first = g.ledges[0];
   first.x = W / 2 - LEDGE_W / 2; first.used = true; g.lastId = first.id;
   g.px = first.x + LEDGE_W / 2 - PW / 2; g.py = first.y - PH;
-  resize(); hud();
+  hud();
 }
 
 function start() { reset(); g.state = "play"; $("ov").classList.add("hidden"); }
@@ -171,7 +173,7 @@ function end(title) {
   const s = g.score;
   $("ovTitle").textContent = title;
   $("ovScore").textContent = s + CONFIG.texts.unit;
-  $("ovText").textContent = s >= 40 ? CONFIG.texts.great : s >= 20 ? CONFIG.texts.good : CONFIG.texts.ok;
+  $("ovText").textContent = s >= 60 ? CONFIG.texts.great : s >= 30 ? CONFIG.texts.good : CONFIG.texts.ok;
   $("ovBtn").textContent = CONFIG.texts.again;
   $("ov").classList.remove("hidden");
 }
