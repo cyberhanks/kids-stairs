@@ -196,7 +196,7 @@ function draw() {
     ctx.fillStyle = l.type === "spike" ? "#8d99ae" : l.type === "star" ? "#ffd166" : "#6a994e";
     roundRect(l.x, l.y, l.w, LEDGE_H, 6); ctx.fill();
     ctx.fillStyle = "rgba(0,0,0,.15)"; ctx.fillRect(l.x + 4, l.y + LEDGE_H - 4, l.w - 8, 4);
-    ctx.font = "18px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+    ctx.fillStyle = "#e85d04"; ctx.font = "18px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "bottom";
     if (l.type === "spike") ctx.fillText("🌵🌵🌵", l.x + l.w / 2, l.y + 3);
     if (l.type === "star" && !l.used) ctx.fillText("⭐", l.x + l.w / 2, l.y + 1);
   }
@@ -205,7 +205,7 @@ function draw() {
   for (let x = 0; x < W; x += 18) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + 9, SPIKE_H); ctx.lineTo(x + 18, 0); ctx.fill(); }
   // 小朋友（受傷時閃爍）
   if (!(g.hurtT > 0 && Math.floor(g.hurtT * 10) % 2)) {
-    ctx.font = "32px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+    ctx.fillStyle = "#333"; ctx.font = "32px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "bottom";
     ctx.fillText("🧒", g.px + PW / 2, g.py + PH + 2);
   }
   // 飄字
