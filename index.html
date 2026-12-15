@@ -23,6 +23,9 @@
   .overlay .big { font-size: 56px; font-weight: bold; color: #ffd166; margin: 4px 0; }
   .overlay button { font-size: 24px; font-weight: bold; padding: 14px 42px; border: none; border-radius: 40px;
     background: #ffb703; color: #1b2a41; box-shadow: 0 4px 0 #c78400; cursor: pointer; }
+  .overlay .btns { display: flex; flex-direction: column; gap: 14px; align-items: center; }
+  .overlay button.alt { background: #e85d04; color: #fff; box-shadow: 0 4px 0 #9c3d00; }
+  .overlay p b { color: #ffd166; }
   .overlay button:active { transform: translateY(3px); box-shadow: 0 1px 0 #c78400; }
   #controls { display: flex; gap: 10px; height: 88px; flex: none; }
   .ctl { flex: 1; border: none; border-radius: 16px; background: #34557a; color: #fff; font-size: 38px;
@@ -32,7 +35,7 @@
 </head>
 <body>
 <div id="app">
-  <div id="hud"><span class="t" id="time">⏱ 30</span><span id="lives">❤️❤️❤️</span><span class="s" id="score">0 分</span></div>
+  <div id="hud"><span class="t" id="time">⏱ 0:00</span><span id="lives">❤️❤️❤️</span><span class="s" id="score">0 分</span></div>
   <div id="stage">
     <canvas id="c"></canvas>
     <div class="overlay" id="ov">
@@ -40,7 +43,7 @@
       <h1 id="ovTitle"></h1>
       <div class="big" id="ovScore"></div>
       <p id="ovText"></p>
-      <button id="ovBtn"></button>
+      <div class="btns"><button id="ovBtn"></button><button id="ovBtn2" class="alt"></button></div>
     </div>
   </div>
   <div id="controls">
@@ -52,18 +55,20 @@
 /* ===== 設定清單：要改文字、時間、難度，改這裡就好 ===== */
 const CONFIG = {
   title: "小朋友下樓梯",
-  howTo: "按 ◀ ▶ 左右移動，<br>一階一階往下走！<br>⭐ 樓梯 +5 分，🌵 尖刺樓梯會受傷",
-  seconds: 30,        // 一局幾秒
+  howTo: "按 ◀ ▶ 左右移動，一階一階往下走！<br>⭐ 樓梯 +5 分，🌵 尖刺樓梯會受傷<br><b>30 秒挑戰</b>：30 秒比分數<br><b>進階版</b>：不限時間，每 30 秒加速 20%",
+  seconds: 30,        // 30 秒挑戰的時間
+  timedSpeedUp: 2.2,  // 30 秒挑戰：每秒加快多少
+  levelEvery: 30,     // 每幾秒加速一次
+  levelBoost: 1.2,    // 每次加速倍率（1.2 = 快 20%）
   lives: 3,           // 幾條命
-  riseSpeed: 70,      // 樓梯往上捲的速度（越大越難）
-  speedUp: 2.2,       // 每秒加快多少
+  riseSpeed: 70,      // 樓梯一開始往上捲的速度（越大越難）
   moveSpeed: 230,     // 小朋友左右移動速度
   gravity: 1100,
   maxFall: 420,       // 最快掉落速度（越小越好控制）
   starChance: 0.15,   // 星星樓梯機率
   spikeChance: 0.12,  // 尖刺樓梯機率
   stepScore: 1, starScore: 5,
-  texts: { start: "開始", again: "再玩一次", timeUp: "時間到！", gameOver: "沒有命了！", unit: " 分",
+  texts: { timed: "⏱ 30 秒挑戰", endless: "🔥 進階版（無限制）", again: "再玩一次", menu: "換玩法", timeUp: "時間到！", gameOver: "遊戲結束！", unit: " 分", faster: "加速！", 
            great: "太厲害了！", good: "做得很好！", ok: "再試一次會更好！" }
 };
 /* ===================================================== */
@@ -87,12 +92,12 @@ function resize() {
 function newLedge(y, safe) {
   const x = 10 + Math.random() * (W - LEDGE_W - 20);
   let type = "normal";
-  if (!safe && g.t < CONFIG.seconds - 3) { const k = Math.random(); if (k < CONFIG.spikeChance) type = "spike"; else if (k < CONFIG.spikeChance + CONFIG.starChance) type = "star"; }
+  if (!safe && g.t > 3) { const k = Math.random(); if (k < CONFIG.spikeChance) type = "spike"; else if (k < CONFIG.spikeChance + CONFIG.starChance) type = "star"; }
   return { x, y, w: LEDGE_W, type, id: g.nextId++, used: false };
 }
 
 function reset() {
-  g = { state: "menu", t: CONFIG.seconds, lives: CONFIG.lives, score: 0, speed: CONFIG.riseSpeed, nextId: 0,
+  g = { state: "menu", mode: (g && g.mode) || "timed", t: 0, level: 0, lives: CONFIG.lives, score: 0, speed: CONFIG.riseSpeed, nextId: 0,
         ledges: [], px: W / 2 - PW / 2, py: 0, vy: 0, onId: -1, lastId: -1, hurtT: 0, pops: [], flash: 0, ox: 0, oy: 0 };
   resize();
   for (let y = 180; y < H + STEP; y += STEP) g.ledges.push(newLedge(y, true));  // 一開始整個畫面都是安全樓梯
@@ -102,7 +107,7 @@ function reset() {
   hud();
 }
 
-function start() { reset(); g.state = "play"; $("ov").classList.add("hidden"); }
+function start(mode) { if (mode) g.mode = mode; const m = g.mode; reset(); g.mode = m; g.state = "play"; $("ov").classList.add("hidden"); hud(); }
 
 function hurt(reason) {
   if (g.hurtT > 0) return;
@@ -133,8 +138,16 @@ function update(dt) {
   g.pops.forEach(p => { p.t -= dt; p.y -= 40 * dt; }); g.pops = g.pops.filter(p => p.t > 0);
   g.flash = Math.max(0, g.flash - dt);
   if (g.state !== "play") return;
-  g.t -= dt; g.speed += CONFIG.speedUp * dt; g.hurtT = Math.max(0, g.hurtT - dt);
-  if (g.t <= 0) { g.t = 0; hud(); return end(CONFIG.texts.timeUp); }
+  g.t += dt; g.hurtT = Math.max(0, g.hurtT - dt);
+  if (g.mode === "timed") {
+    g.speed += CONFIG.timedSpeedUp * dt;
+    if (g.t >= CONFIG.seconds) { g.t = CONFIG.seconds; hud(); return end(CONFIG.texts.timeUp); }
+  }
+  const lv = g.mode === "endless" ? Math.floor(g.t / CONFIG.levelEvery) : 0;
+  if (lv > g.level) {  // 每 30 秒加速 20%
+    g.level = lv; g.speed = CONFIG.riseSpeed * Math.pow(CONFIG.levelBoost, lv);
+    pop(W / 2, H / 2, "⚡ " + CONFIG.texts.faster + " ×" + Math.pow(CONFIG.levelBoost, lv).toFixed(1), "#e85d04"); g.pops[g.pops.length - 1].t = 2;
+  }
 
   const rise = g.speed * dt;
   g.ledges.forEach(l => l.y -= rise);
@@ -173,13 +186,19 @@ function end(title) {
   const s = g.score;
   $("ovTitle").textContent = title;
   $("ovScore").textContent = s + CONFIG.texts.unit;
-  $("ovText").textContent = s >= 60 ? CONFIG.texts.great : s >= 30 ? CONFIG.texts.good : CONFIG.texts.ok;
-  $("ovBtn").textContent = CONFIG.texts.again;
+  const msg = g.mode === "timed" ? (s >= 60 ? CONFIG.texts.great : s >= 30 ? CONFIG.texts.good : CONFIG.texts.ok)
+                                 : "撐了 " + fmt(g.t) + "　" + (s >= 100 ? CONFIG.texts.great : s >= 40 ? CONFIG.texts.good : CONFIG.texts.ok);
+  $("ovText").textContent = (g.mode === "timed" ? "⏱ 30 秒挑戰　" : "🔥 進階版　") + msg;
+  $("ovBtn").textContent = CONFIG.texts.again; $("ovBtn").dataset.mode = g.mode;
+  $("ovBtn2").textContent = g.mode === "timed" ? "挑戰 " + CONFIG.texts.endless : "改玩 " + CONFIG.texts.timed;
+  $("ovBtn2").dataset.mode = g.mode === "timed" ? "endless" : "timed";
   $("ov").classList.remove("hidden");
 }
 
+function fmt(t) { const s = Math.floor(t); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
+
 function hud() {
-  $("time").textContent = "⏱ " + Math.ceil(g.t);
+  $("time").textContent = g.mode === "timed" ? "⏱ " + Math.ceil(CONFIG.seconds - g.t) : "⏱ " + fmt(g.t) + (g.level ? " ⚡" + Math.pow(CONFIG.levelBoost, g.level).toFixed(1) + "x" : "");
   $("lives").textContent = "❤️".repeat(Math.max(0, g.lives)) + "🤍".repeat(CONFIG.lives - Math.max(0, g.lives));
   $("score").textContent = g.score + CONFIG.texts.unit;
 }
@@ -251,13 +270,15 @@ addEventListener("keyup", e => {
 });
 addEventListener("blur", () => { input.l = input.r = false; });
 addEventListener("resize", resize);
-$("ovBtn").addEventListener("click", start);
+$("ovBtn").addEventListener("click", () => start($("ovBtn").dataset.mode));
+$("ovBtn2").addEventListener("click", () => start($("ovBtn2").dataset.mode));
 
 reset();
 $("ovTitle").textContent = CONFIG.title;
 $("ovScore").textContent = "";
 $("ovText").innerHTML = CONFIG.howTo;
-$("ovBtn").textContent = CONFIG.texts.start;
+$("ovBtn").textContent = CONFIG.texts.timed; $("ovBtn").dataset.mode = "timed";
+$("ovBtn2").textContent = CONFIG.texts.endless; $("ovBtn2").dataset.mode = "endless";
 requestAnimationFrame(loop);
 </script>
 </body>
